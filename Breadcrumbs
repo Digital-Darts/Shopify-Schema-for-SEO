@@ -1,52 +1,112 @@
-{%- if template contains 'collection' -%}
-      <div id="breadcrumbs">
-        <div itemscope itemtype="http://schema.org/BreadcrumbList">
-          <span itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem"><a href="{{ shop.url }}" title="{{ shop.name | escape }}" itemprop="item"><span itemprop="name">{{ 'collections.breadcrumbs.home' | t }}</span></a><meta itemprop="position" content="1" /></span>
-          <span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
-          <span itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem"><a href="{{ shop.url }}/collections" title="{{ 'collections.breadcrumbs.collections' | t }}" itemprop="item"><span itemprop="name">{{ 'collections.breadcrumbs.collections' | t }}</span></a><meta itemprop="position" content="2" /></span>
-          {% if collection.handle %}
-          <span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
-          <span itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem">
-              <a href="{{ shop.url }}{{ collection.url }}" title="{% if collection.handle == 'all' %}{{ 'collections.breadcrumbs.all_collection' | t }}{% else %}{{ collection.title }}{% endif %}" itemprop="item">
-                <span itemprop="name">{% if collection.handle == 'all' %}{{ 'collections.breadcrumbs.all_collection' | t }}{% else %}{{ collection.title }}{% endif %}</span>
-                <meta itemprop="position" content="3" />
-              </a>
-          {%- endif -%}    
-        </div>
-      </div>
-{%- elsif template contains 'product' -%}
-        <div id="breadcrumbs">
-          <div itemscope itemtype="http://schema.org/BreadcrumbList">
-            <span itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem">
-              <a href="{{ shop.url }}" title="{{ shop.name | escape }}" itemprop="item">
-                <span itemprop="name">{{'collections.breadcrumbs.home' | t}}</span>
-              </a>
-              <meta itemprop="position" content="1" />
-            </span>
-            
-            <span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
-            <span itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem">
-              {% if collection %}
-                <a href="{{ shop.url }}{{ collection.url }}" title="{{ collection.title | escape }}" itemprop="item">
-                  <span itemprop="name">{{ collection.title }}</span>
-                  <meta itemprop="position" content="2" />
-                  </a>
-              {%- else -%}
-                {% assign first_collection = product.collections[0] %}
-                <a href="{{ shop.url }}{{ first_collection.url }}" title="{{ first_collection.title }}" itemprop="item">
-                  <span itemprop="name">{{ first_collection.title }}</span>
-                  <meta itemprop="position" content="2" />
-                </a>
-              {%- endif -%}
-            </span>
-                                                                                          
-            <span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
-            <span itemprop="itemListElement" itemscope itemtype="http://schema.org/ListItem">
-              <a href="{{ shop.url }}{{ product.url }}" itemprop="item">
-                <span itemprop="name">{{ product.title }}</span>
-                <meta itemprop="position" content="3" />
-              </a>
-            </span>
-          </div>
-        </div>
+{%- comment -%}
+  Breadcrumbs for Shopify, with BreadcrumbList structured data.
+
+  Renders two things that must always agree with each other:
+
+    1. A visible breadcrumb trail, for shoppers.
+    2. A matching JSON-LD BreadcrumbList, for Google.
+
+  Google reads JSON-LD. Shoppers read the trail. If the two disagree, the
+  markup contradicts the page and the rich result can be dropped, so both are
+  built from the same values below.
+
+  Install
+    Save as snippets/breadcrumbs.liquid, then render it in your product and
+    collection templates, above the page title:
+
+      {% render 'breadcrumbs' %}
+
+  Notes
+    Product breadcrumbs include the collection the shopper arrived through.
+    That only works when the link into the product carried the collection:
+
+      <a href="{{ product.url | within: collection }}">
+
+    Without it, Shopify has no collection context and the trail is
+    Home > Product, which is still valid.
+
+    Labels are plain strings so the snippet works on any theme. To translate
+    them, swap in your own locale keys, for example:
+
+      {%- assign home_label = 'general.breadcrumbs.home' | t -%}
+
+    Liquid has no arrays you can push to, so the trail is assembled as one
+    delimited string and split back out. The delimiter is ~|~ and no collection
+    or product title should ever contain it. Change it here if yours does.
+{%- endcomment -%}
+
+{%- assign home_label = 'Home' -%}
+{%- assign collections_label = 'Collections' -%}
+
+{%- if template contains 'collection' or template contains 'product' -%}
+
+  {%- comment -%} Build the trail once, as a list of label and url pairs. {%- endcomment -%}
+  {%- assign crumb_labels = home_label -%}
+  {%- assign crumb_urls = shop.url -%}
+
+  {%- comment -%}
+    Resolve the collection title to a real string first. Comparing an unset
+    collection against blank is not reliable across Liquid implementations,
+    and getting it wrong emits an empty crumb pointing at the homepage.
+  {%- endcomment -%}
+  {%- assign collection_title = collection.title | default: '' -%}
+
+  {%- if template contains 'collection' -%}
+    {%- unless collection.handle == 'all' -%}
+      {%- assign crumb_labels = crumb_labels | append: '~|~' | append: collections_label -%}
+      {%- assign crumb_urls = crumb_urls | append: '~|~' | append: shop.url | append: '/collections' -%}
+    {%- endunless -%}
+    {%- if collection_title != '' -%}
+      {%- assign crumb_labels = crumb_labels | append: '~|~' | append: collection_title -%}
+      {%- assign crumb_urls = crumb_urls | append: '~|~' | append: shop.url | append: collection.url -%}
+    {%- endif -%}
+  {%- else -%}
+    {%- comment -%}
+      collection is only set here when the shopper followed a link built with
+      product.url | within: collection. Without it there is no middle crumb.
+    {%- endcomment -%}
+    {%- if collection_title != '' -%}
+      {%- assign crumb_labels = crumb_labels | append: '~|~' | append: collection_title -%}
+      {%- assign crumb_urls = crumb_urls | append: '~|~' | append: shop.url | append: collection.url -%}
+    {%- endif -%}
+    {%- assign crumb_labels = crumb_labels | append: '~|~' | append: product.title -%}
+    {%- assign crumb_urls = crumb_urls | append: '~|~' | append: shop.url | append: product.url -%}
+  {%- endif -%}
+
+  {%- assign labels = crumb_labels | split: '~|~' -%}
+  {%- assign urls = crumb_urls | split: '~|~' -%}
+  {%- assign last_index = labels.size | minus: 1 -%}
+
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <ol>
+      {%- for label in labels -%}
+        <li>
+          {%- if forloop.index0 == last_index -%}
+            <span aria-current="page">{{ label | escape }}</span>
+          {%- else -%}
+            <a href="{{ urls[forloop.index0] }}">{{ label | escape }}</a>
+            <span class="breadcrumbs__separator" aria-hidden="true">&rsaquo;</span>
+          {%- endif -%}
+        </li>
+      {%- endfor -%}
+    </ol>
+  </nav>
+
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {%- for label in labels -%}
+          {
+            "@type": "ListItem",
+            "position": {{ forloop.index }},
+            "name": {{ label | json }},
+            "item": {{ urls[forloop.index0] | json }}
+          }{%- unless forloop.last -%},{%- endunless -%}
+        {%- endfor -%}
+      ]
+    }
+  </script>
+
 {%- endif -%}
